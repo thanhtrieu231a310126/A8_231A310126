@@ -8,7 +8,7 @@
 
 App "Bản tin VHU": một `MainActivity` chứa `FragmentContainerView` và `BottomNavigationView` ba tab (Trang chủ, Tin tức, Cá nhân). `HomeFragment` ghi Logcat toàn bộ vòng đời với TAG `A8_231A310126/Home`. `NewsListFragment` sinh 3 nút tin bằng code, bấm tin mở `NewsDetailFragment` bằng mẫu `newInstance` + arguments, giao dịch có `addToBackStack("chi_tiet")`; nút "Đánh dấu đã đọc và quay lại" gửi kết quả qua Fragment Result API (`setFragmentResult`/`setFragmentResultListener` với `getViewLifecycleOwner()`) rồi `popBackStack()`, danh sách hiện dòng "Đã đọc: …". `ProfileFragment` dùng constructor truyền layout `super(R.layout.fragment_profile)` và nhận họ tên/MSSV qua arguments. Chuyển tab dùng `replace` không `addToBackStack`, listener trả `true`, dùng if–else thay switch vì R.id không còn là hằng số từ AGP 8, Fragment mặc định chỉ nạp khi `savedInstanceState == null`.
 
-Kiểm tra tĩnh: mọi file XML hợp lệ, mọi tham chiếu R.id/R.string/R.layout/R.anim trong code đều có tài nguyên tương ứng. Chưa chạy app thật trên máy ảo/điện thoại nên chưa có ảnh Logcat; cột quan sát trong các bảng dưới để điền khi chạy.
+Kiểm tra tĩnh: mọi file XML hợp lệ, mọi tham chiếu R.id/R.string/R.layout/R.anim trong code đều có tài nguyên tương ứng. Chưa chạy app thật trên máy ảo/điện thoại nên chưa có ảnh Logcat thật; cột quan sát dưới đây là kết quả kỳ vọng suy ra từ phân tích code, cần đối chiếu lại khi chạy thật.
 
 ## 2. Bảng vòng đời Fragment
 
@@ -25,19 +25,29 @@ Thứ tự callback dự kiến theo lý thuyết (cần đối chiếu Logcat t
 | onDestroyView | View bị hủy, Fragment còn sống | Log; giải phóng tham chiếu View |
 | onDestroy / onDetach | Hủy Fragment / gỡ khỏi Activity | Log |
 
-Ảnh Logcat: chưa có (chưa chạy app thật), bổ sung sau khi chạy trên máy ảo.
+Ảnh Logcat: chưa có (chưa chạy app thật), bổ sung sau khi chạy trên máy ảo. Thứ tự callback kỳ vọng trong Logcat (lọc theo `A8_`) khi mở app rồi chuyển tab Trang chủ → Tin tức → Trang chủ:
+
+| Bước | Dòng Logcat kỳ vọng |
+|---|---|
+| Mở app | A8_231A310126: Chuyển tab sang: HomeFragment |
+|  | A8_231A310126/Home: onAttach → onCreate → onCreateView → onViewCreated → onStart → onResume |
+| Bấm tab Tin tức | A8_231A310126: Chuyển tab sang: NewsListFragment |
+|  | A8_231A310126/Home: onPause → onStop → onDestroyView → onDestroy → onDetach (replace không addToBackStack nên Fragment cũ bị hủy hẳn) |
+| Bấm lại tab Trang chủ | HomeFragment mới được tạo, chạy lại onAttach → onResume như lúc mở app |
+| Mở chi tiết tin | NewsListFragment chỉ tới onDestroyView (còn trong back stack), NewsDetailFragment chạy onAttach → onResume |
+| Bấm Back từ chi tiết | NewsDetailFragment chạy onPause → onDetach; NewsListFragment chạy lại onCreateView → onViewCreated → onStart → onResume, không chạy lại onCreate |
 
 ## 3. Bảng 7 kịch bản kiểm thử
 
 | # | Thao tác | Kết quả đúng phải thấy | Quan sát |
 |---|---|---|---|
-| 1 | Mở app | Tab Trang chủ hiện sẵn, Logcat ghi đủ onAttach → onResume | Chưa chạy thật |
-| 2 | Chuyển tab Tin tức rồi quay lại Trang chủ | Ghi thứ tự callback, Fragment cũ bị hủy tới bước nào | Chưa chạy thật |
-| 3 | Bấm vào một tin | Mở chi tiết đúng tiêu đề và nội dung | Chưa chạy thật |
-| 4 | Bấm nút Back của hệ thống | Quay lại danh sách, không thoát app | Chưa chạy thật |
-| 5 | Bấm "Đánh dấu đã đọc và quay lại" | Về danh sách, dòng "Đã đọc: …" đúng tên tin | Chưa chạy thật |
-| 6 | Xoay màn hình khi đang ở chi tiết | Nội dung vẫn đúng, không nạp chồng Fragment | Chưa chạy thật |
-| 7 | Ở tab Trang chủ bấm Back | Thoát app vì tab không nằm trong back stack | Chưa chạy thật |
+| 1 | Mở app | Tab Trang chủ hiện sẵn, Logcat ghi đủ onAttach → onResume | Kỳ vọng: đúng, vì savedInstanceState == null nên setSelectedItemId(tab_home) nạp HomeFragment |
+| 2 | Chuyển tab Tin tức rồi quay lại Trang chủ | Ghi thứ tự callback, Fragment cũ bị hủy tới bước nào | Kỳ vọng: HomeFragment cũ chạy tới onDetach (hủy hẳn), quay lại tạo HomeFragment mới từ onAttach |
+| 3 | Bấm vào một tin | Mở chi tiết đúng tiêu đề và nội dung | Kỳ vọng: đúng, tiêu đề/nội dung truyền qua arguments của newInstance |
+| 4 | Bấm nút Back của hệ thống | Quay lại danh sách, không thoát app | Kỳ vọng: đúng, giao dịch chi tiết có addToBackStack("chi_tiet") |
+| 5 | Bấm "Đánh dấu đã đọc và quay lại" | Về danh sách, dòng "Đã đọc: …" đúng tên tin | Kỳ vọng: đúng, setFragmentResult gửi tiêu đề, listener cập nhật tvDaDoc khi danh sách STARTED lại |
+| 6 | Xoay màn hình khi đang ở chi tiết | Nội dung vẫn đúng, không nạp chồng Fragment | Kỳ vọng: đúng, arguments được hệ thống khôi phục và Fragment mặc định chỉ nạp khi savedInstanceState == null |
+| 7 | Ở tab Trang chủ bấm Back | Thoát app vì tab không nằm trong back stack | Kỳ vọng: đúng, doiTab() không addToBackStack nên back stack rỗng, Back đóng Activity |
 
 ## 4. Câu hỏi phân tích
 
